@@ -31,10 +31,18 @@ public struct DemuxedPacket: Sendable {
     public let durationNanos: Int64?
     public let isKeyframe: Bool
     public let discardPaddingNanos: Int64?
+    /// The block's `BlockAdditional` payload under `BlockAddID` 1 — for a VP9 track with
+    /// `AlphaMode` set, a SECOND complete VP9 packet whose luma plane is this frame's alpha channel.
+    /// `nil` when the block carries no additions (the overwhelmingly common, opaque case).
+    ///
+    /// Only `BlockAddID` 1 is surfaced: it is the one value with an assigned meaning here, and
+    /// passing through arbitrary IDs would invite a consumer to treat some other codec's side data
+    /// as alpha.
+    public let blockAdditional: Data?
 
     public init(trackNumber: Int, codecID: String, data: Data, ptsNanos: Int64,
                 durationNanos: Int64? = nil, isKeyframe: Bool = false,
-                discardPaddingNanos: Int64? = nil) {
+                discardPaddingNanos: Int64? = nil, blockAdditional: Data? = nil) {
         self.trackNumber = trackNumber
         self.codecID = codecID
         self.data = data
@@ -42,6 +50,7 @@ public struct DemuxedPacket: Sendable {
         self.durationNanos = durationNanos
         self.isKeyframe = isKeyframe
         self.discardPaddingNanos = discardPaddingNanos
+        self.blockAdditional = blockAdditional
     }
 }
 

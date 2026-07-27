@@ -146,15 +146,22 @@ public final class MatroskaDemuxer {
         var clusterTs: Int64 = 0
         let scale = Int64(info.timestampScale)
 
-        func emit(_ block: ParsedBlock, keyframeOverride: Bool?, discardPad: Int64?) {
+        func emit(_ block: ParsedBlock, keyframeOverride: Bool?, discardPad: Int64?,
+                  blockAdditional: Data?) {
             let codecID = trackByNumber[block.trackNumber]?.codecID ?? ""
             let ptsNanos = (clusterTs + Int64(block.relativeTimestamp)) * scale
             let kf = keyframeOverride ?? block.isKeyframe
-            for frame in block.frames {
+            for (index, frame) in block.frames.enumerated() {
+                // BlockAdditional is a property of the BLOCK, not of a frame, so a laced block has
+                // no way to express one addition per frame. Rather than duplicate the payload onto
+                // every frame (which for alpha would claim one frame's transparency for all of
+                // them), attach it to the first only. Alpha tracks set FlagLacing 0 in practice —
+                // our own muxer refuses to lace them at all.
                 packets.append(DemuxedPacket(
                     trackNumber: block.trackNumber, codecID: codecID, data: frame,
                     ptsNanos: ptsNanos, durationNanos: nil, isKeyframe: kf,
-                    discardPaddingNanos: discardPad))
+                    discardPaddingNanos: discardPad,
+                    blockAdditional: index == 0 ? blockAdditional : nil))
             }
         }
 
@@ -163,8 +170,11 @@ public final class MatroskaDemuxer {
             case MKID.timestamp:
                 clusterTs = Int64(try self.ebml.readUInt(Int(e.size)))
             case MKID.simpleBlock:
+                // A SimpleBlock cannot carry BlockAdditions — that is the whole reason an alpha
+                // frame must be wrapped in a BlockGroup.
                 let payload = try self.ebml.reader.readBytes(Int(e.size))
-                emit(try BlockParser.parse(payload), keyframeOverride: nil, discardPad: nil)
+                emit(try BlockParser.parse(payload), keyframeOverride: nil, discardPad: nil,
+                     blockAdditional: nil)
             case MKID.blockGroup:
                 try self.parseBlockGroup(e, emit: emit)
             default:
@@ -174,10 +184,11 @@ public final class MatroskaDemuxer {
     }
 
     private func parseBlockGroup(_ h: EBMLElementHeader,
-                                 emit: (ParsedBlock, Bool?, Int64?) -> Void) throws {
+                                 emit: (ParsedBlock, Bool?, Int64?, Data?) -> Void) throws {
         var parsed: ParsedBlock?
         var hasReference = false
         var discardPad: Int64?
+        var additional: Data?
         try forEachChild(parentDataEnd: h.dataEnd, stopIDs: []) { e in
             switch e.id {
             case MKID.block:
@@ -187,13 +198,38 @@ public final class MatroskaDemuxer {
                 _ = try self.ebml.readInt(Int(e.size))
             case MKID.discardPadding:
                 discardPad = try self.ebml.readInt(Int(e.size))
+            case MKID.blockAdditions:
+                additional = try self.parseBlockAdditions(e)
             default: break
             }
         }
         if let p = parsed {
             // A plain Block has no keyframe flag: it's a keyframe iff there's no ReferenceBlock.
-            emit(p, !hasReference, discardPad)
+            emit(p, !hasReference, discardPad, additional)
         }
+    }
+
+    /// BlockAdditions → BlockMore{ BlockAddID, BlockAdditional }. Returns the payload stored under
+    /// `BlockAddID` 1 — the alpha layer for a VP9 track with `AlphaMode` set. Other IDs are ignored.
+    ///
+    /// `BlockAddID` **defaults to 1 when absent**, so a BlockMore with only a BlockAdditional still
+    /// counts; treating the missing element as "no ID" would drop alpha from a spec-legal file.
+    private func parseBlockAdditions(_ h: EBMLElementHeader) throws -> Data? {
+        var found: Data?
+        try forEachChild(parentDataEnd: h.dataEnd, stopIDs: []) { more in
+            guard more.id == MKID.blockMore else { return }
+            var addID: UInt64 = MKID.blockAddIDAlpha
+            var payload: Data?
+            try self.forEachChild(parentDataEnd: more.dataEnd, stopIDs: []) { e in
+                switch e.id {
+                case MKID.blockAddID:      addID = try self.ebml.readUInt(Int(e.size))
+                case MKID.blockAdditional: payload = try self.ebml.reader.readBytes(Int(e.size))
+                default: break
+                }
+            }
+            if addID == MKID.blockAddIDAlpha, let payload { found = payload }
+        }
+        return found
     }
 
     // MARK: - Walk helpers
