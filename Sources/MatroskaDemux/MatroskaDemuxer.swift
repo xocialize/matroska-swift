@@ -116,6 +116,7 @@ public final class MatroskaDemuxer {
                         switch g.id {
                         case MKID.pixelWidth:  v.pixelWidth = Int(try self.ebml.readUInt(Int(g.size)))
                         case MKID.pixelHeight: v.pixelHeight = Int(try self.ebml.readUInt(Int(g.size)))
+                        case MKID.alphaMode:   v.hasAlpha = (try self.ebml.readUInt(Int(g.size))) != 0
                         default: break
                         }
                     }

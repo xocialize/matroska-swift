@@ -10,6 +10,13 @@ import Foundation
 public struct VideoProperties: Sendable, Equatable {
     public var pixelWidth: Int = 0
     public var pixelHeight: Int = 0
+    /// The track declares a per-block alpha stream (`AlphaMode` = 1).
+    ///
+    /// VP9-in-WebM carries alpha as a SECOND encoded stream inside each block's `BlockAdditional`,
+    /// not as a fourth plane — so a decoder reading only the base block gets a complete, plausible,
+    /// and fully opaque image. Surfacing the flag lets a consumer notice that rather than silently
+    /// flattening transparency.
+    public var hasAlpha: Bool = false
 }
 
 public struct AudioProperties: Sendable, Equatable {

@@ -37,6 +37,9 @@ enum MKID {
     static let videoElement: UInt32    = 0xE0
     static let pixelWidth: UInt32      = 0xB0
     static let pixelHeight: UInt32     = 0xBA
+    /// 1 = the track carries a second, alpha-only encoded stream in each block's
+    /// `BlockAdditional`. Absent/0 = opaque.
+    static let alphaMode: UInt32       = 0x53C0
     static let audioElement: UInt32    = 0xE1
     static let samplingFrequency: UInt32 = 0xB5
     static let channels: UInt32        = 0x9F
